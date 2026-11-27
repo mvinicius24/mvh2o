@@ -115,11 +115,28 @@ async function syncWithDrive(showMessage = true, force = false) {
       const payload = { goal, entries, updatedAt: Math.max(syncUpdatedAt, Date.now()) };
       // Apps Script recebe o token no corpo; no-cors é necessário para a resposta
       // opaca do Web App. A gravação é confirmada pela leitura JSONP seguinte.
-      await fetch(URL_APPS_SCRIPT, {
-        method: 'POST', mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ idToken: idTokenGoogle, data: payload })
-      });
+      try {
+    console.log('Enviando dados para o Apps Script...');
+
+    const resposta = await fetch(URL_APPS_SCRIPT, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: {
+            'Content-Type': 'text/plain;charset=utf-8'
+        },
+        body: JSON.stringify({
+            idToken: idTokenGoogle,
+            data: payload
+        })
+    });
+
+    console.log('POST enviado. Tipo de resposta:', resposta.type);
+    console.log('POST concluído:', resposta.status);
+
+} catch (erro) {
+    console.error('ERRO REAL NO POST:', erro);
+    throw erro;
+}
       let check = null;
       let confirmada = false;
       let ultimoErro = null;
