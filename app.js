@@ -15,7 +15,9 @@ $('#export').onclick=()=>{let blob=new Blob([JSON.stringify({goal,entries,remind
 const GOOGLE_CLIENT_ID = '1034875664115-eifeujnk0l8iut9pvamb3hkanguvtkau.apps.googleusercontent.com';
 const EMAIL_AUTORIZADO = 'viniciusmf89@gmail.com';
 const URL_APPS_SCRIPT = 'https://script.google.com/macros/s/AKfycbzT7wzAglzhNq49kpOX5o5jNeKyUcG35nVfVkCIpZ1LToEi39xKM27PnUpM6FC4W62k/exec';
-let idTokenGoogle = null;
+const TOKEN_STORAGE_KEY = 'hd_google_id_token';
+let idTokenGoogle = localStorage.getItem(TOKEN_STORAGE_KEY) || null;
+let syncListenersRegistered = false;
 let syncUpdatedAt = Number(read('hd_sync_updated_at', 0)) || 0;
 let syncTimer = null, syncBusy = false, lastSyncAttempt = 0;
 
@@ -61,8 +63,23 @@ function jsonpRead(token) {
 
 function marcarSessaoExpirada() {
   idTokenGoogle = null;
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
   mostrarLogin('Sua sessão expirou. Entre novamente com a conta autorizada.');
-  if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
+  if (window.google && google.accounts && google.accounts.id) {
+    google.accounts.id.disableAutoSelect();
+    iniciarLoginGoogle();
+  }
+}
+
+function registrarEventosSincronizacao() {
+  if (syncListenersRegistered) return;
+  syncListenersRegistered = true;
+  addEventListener('pageshow', () => syncWithDrive(false));
+  addEventListener('focus', () => syncWithDrive(false));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) syncWithDrive(false);
+  });
+  addEventListener('online', () => syncWithDrive(false, true));
 }
 
 async function syncWithDrive(showMessage = true, force = false) {
@@ -103,12 +120,31 @@ async function syncWithDrive(showMessage = true, force = false) {
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ idToken: idTokenGoogle, data: payload })
       });
-      await new Promise(resolve => setTimeout(resolve, 1600));
-      const check = await jsonpRead(idTokenGoogle);
-      if (!check || check.ok !== true || Number(check.updatedAt) < payload.updatedAt) {
-        const error = check && check.error ? check.error : 'Não foi possível confirmar a gravação no Drive.';
-        if (/não autorizado|inválid|expirad|token/i.test(error)) marcarSessaoExpirada();
-        throw new Error(error);
+      let check = null;
+      let confirmada = false;
+      let ultimoErro = null;
+      for (let tentativa = 0; tentativa < 6; tentativa++) {
+        await new Promise(resolve => setTimeout(resolve, tentativa === 0 ? 1200 : 1000));
+        try {
+          check = await jsonpRead(idTokenGoogle);
+          if (check && check.ok === true && Number(check.updatedAt) >= payload.updatedAt) {
+            confirmada = true;
+            break;
+          }
+          if (check && check.ok === false) {
+            ultimoErro = check.error || 'O Apps Script recusou a gravação.';
+            if (/não autorizado|inválid|expirad|token/i.test(ultimoErro)) {
+              marcarSessaoExpirada();
+              throw new Error(ultimoErro);
+            }
+          }
+        } catch (erroConsulta) {
+          ultimoErro = erroConsulta.message || String(erroConsulta);
+          if (/não autorizado|inválid|expirad|token/i.test(ultimoErro)) throw erroConsulta;
+        }
+      }
+      if (!confirmada) {
+        throw new Error(ultimoErro || 'A gravação foi enviada, mas não conseguimos confirmá-la no Google Drive. Verifique sua conexão e tente novamente.');
       }
       syncUpdatedAt = Number(check.updatedAt) || payload.updatedAt;
       localStorage.setItem('hd_sync_updated_at', JSON.stringify(syncUpdatedAt));
@@ -149,12 +185,10 @@ async function receberCredencialGoogle(response) {
       throw new Error(verificacao && verificacao.error ? verificacao.error : 'Acesso não autorizado.');
     }
     idTokenGoogle = response.credential;
+    localStorage.setItem(TOKEN_STORAGE_KEY, idTokenGoogle);
     liberarAplicativo();
+    registrarEventosSincronizacao();
     await syncWithDrive(false, true);
-    addEventListener('pageshow', () => syncWithDrive(false));
-    addEventListener('focus', () => syncWithDrive(false));
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) syncWithDrive(false); });
-    addEventListener('online', () => syncWithDrive(false));
   } catch (err) {
     idTokenGoogle = null;
     mostrarLogin(err.message || 'Acesso não autorizado. Utilize a conta permitida.');
@@ -174,6 +208,7 @@ function iniciarLoginGoogle() {
   });
   const alvo = $('#googleSignInButton');
   if (alvo) {
+    alvo.innerHTML = '';
     google.accounts.id.renderButton(alvo, {
       type: 'standard', theme: 'outline', size: 'large',
       text: 'signin_with', shape: 'rectangular', logo_alignment: 'left', width: 280
@@ -182,6 +217,27 @@ function iniciarLoginGoogle() {
   google.accounts.id.prompt();
 }
 
-// O aplicativo só é exibido depois que o Apps Script confirma a conta autorizada.
-mostrarLogin('Entre com a conta Google autorizada para continuar.');
-iniciarLoginGoogle();
+// Reutiliza a credencial salva após atualizar a página, mas sempre
+// consulta o Apps Script para confirmar que ela continua válida e autorizada.
+async function inicializarAutenticacao() {
+  if (idTokenGoogle) {
+    const msg = $('#loginMessage');
+    if (msg) msg.textContent = 'Restaurando sua sessão Google...';
+    try {
+      const verificacao = await jsonpRead(idTokenGoogle);
+      if (!verificacao || verificacao.ok !== true) {
+        throw new Error(verificacao && verificacao.error ? verificacao.error : 'Sessão Google inválida.');
+      }
+      liberarAplicativo();
+      registrarEventosSincronizacao();
+      await syncWithDrive(false, true);
+      return;
+    } catch (erro) {
+      idTokenGoogle = null;
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  }
+  mostrarLogin('Entre com a conta Google autorizada para continuar.');
+  iniciarLoginGoogle();
+}
+inicializarAutenticacao();
