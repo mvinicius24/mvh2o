@@ -14,7 +14,7 @@ $('#export').onclick=()=>{let blob=new Blob([JSON.stringify({goal,entries,remind
 // --- AUTENTICAÇÃO GOOGLE E SINCRONIZAÇÃO COM GOOGLE DRIVE ---
 const GOOGLE_CLIENT_ID = '1034875664115-eifeujnk0l8iut9pvamb3hkanguvtkau.apps.googleusercontent.com';
 const EMAIL_AUTORIZADO = 'viniciusmf89@gmail.com';
-const URL_APPS_SCRIPT = 'https://script.google.com/macros/s/AKfycbzT7wzAglzhNq49kpOX5o5jNeKyUcG35nVfVkCIpZ1LToEi39xKM27PnUpM6FC4W62k/exec';
+const URL_APPS_SCRIPT = 'https://script.google.com/macros/s/AKfycbxdQuVfWHzQ9aK9Trhu2PxPqGROLDz8a3RUvgJjD8QMyCS9PFe2tAb4qJesZJEH_Lvh/exec';
 const TOKEN_STORAGE_KEY = 'hd_google_id_token';
 let idTokenGoogle = localStorage.getItem(TOKEN_STORAGE_KEY) || null;
 let syncListenersRegistered = false;
