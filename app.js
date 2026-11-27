@@ -91,7 +91,7 @@ async function syncWithDrive(showMessage = true, force = false) {
   try {
     const remote = await jsonpRead(idTokenGoogle);
     if (!remote || remote.ok !== true) {
-      const error = remote && remote.error ? remote.error : 'Resposta inválida do Drive.';
+     const error = remote && remote.error ? remote.error : 'Resposta inválida do Drive.';
       if (/não autorizado|inválid|expirad|token/i.test(error)) marcarSessaoExpirada();
       throw new Error(error);
     }
